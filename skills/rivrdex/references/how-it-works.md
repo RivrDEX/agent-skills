@@ -28,9 +28,9 @@ amount_out = in_pool * 997 * reserve_out / (reserve_in * 1000 + in_pool * 997)
 
 - Mainnet: 1 gas = 100 units = 1e-10 VARA. Existential deposit: 1 VARA.
 - `approve`, `wrap`, `unwrap`: about 1.2 to 1.4 billion gas, roughly 0.14 VARA.
-- `swap`: sent with a fixed **105 billion gas**, the same as app.rivrdex.io. 10.5 VARA is reserved when the transaction is sent; unused gas comes back.
+- `swap`: sent with a fixed **250 billion gas**, the same as app.rivrdex.io (checked on mainnet swaps, December 2026). 25 VARA is reserved when the transaction is sent; unused gas comes back. Less gas fails with `NotEnoghAttachedGas`.
 
-Why fixed gas: the Pair checks `gas_available()` against its `gas_for_full_tx` setting before a swap. Gear forbids that syscall during gas estimation, so automatic estimation fails with `Unable to call a forbidden function`. `vara-wallet dex swap` always estimates, so on RivrDEX mainnet it approves (and pays for that) and then fails. Swap through the helper, or with `vara-wallet call ... --gas-limit 105000000000`.
+Why fixed gas: the Pair checks `gas_available()` against its `gas_for_full_tx` setting before a swap. Gear forbids that syscall during gas estimation, so automatic estimation fails with `Unable to call a forbidden function`. `vara-wallet dex swap` always estimates, so on RivrDEX mainnet it approves (and pays for that) and then fails. Swap through the helper, or with `vara-wallet call ... --gas-limit 250000000000`.
 
 ## Raw vara-wallet commands
 
@@ -49,7 +49,7 @@ vara-wallet call $PAIR Pair/Lock --args '[]' --idl $IDL              # {"free":n
 # approve, then swap 1 wUSDT -> wVARA (is_token0_to_token1 = false), deadline in ms
 vara-wallet --account agent vft approve usdt $PAIR 1000000
 vara-wallet --account agent call $PAIR Pair/SwapExactTokensForTokens \
-  --args '["1000000","<min_out_raw>",false,"<now_ms + 600000>"]' --gas-limit 105000000000 --idl $IDL
+  --args '["1000000","<min_out_raw>",false,"<now_ms + 600000>"]' --gas-limit 250000000000 --idl $IDL
 
 # wrap 5 VARA / unwrap 5 wVARA (wVARA has no IDL on chain either)
 vara-wallet --account agent call 0x29c42c668012b1ce20720e4615229215023281ef4676fdc77bf047d7fbcb9d17 \

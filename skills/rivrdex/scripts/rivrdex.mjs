@@ -21,7 +21,7 @@ export { Refusal };
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAIR_IDL = path.join(HERE, '..', 'assets', 'pair.idl');
 const VFT_VARA_IDL = path.join(HERE, '..', 'assets', 'vft-vara.idl');
-export const VERSION = '3.0.0';
+export const VERSION = '3.0.1';
 
 export const FACTORY = '0x943b74e9655497ee984022c7ecd6c5016edacc8eaf3a372d81c95efa83dd3f21';
 // Every pair the Factory deploys runs this code (all 18 mainnet pairs on 2026-12-01).
@@ -40,15 +40,16 @@ export const RPC = process.env.RIVRDEX_RPC || 'wss://rpc.vara.network'; // Vara 
 export const INDEXER = 'https://dex-explorer.rivrdex.io/graphql';
 // The pair checks gas_available() against its gas_for_full_tx config. Gear forbids that syscall
 // during gas estimation, so auto gas (and `vara-wallet dex swap`) fails. The RivrDEX app sends
-// swaps with this fixed limit; unused gas is refunded.
-export const SWAP_GAS = 105_000_000_000n;
+// swaps with this fixed limit (read from mainnet swaps, 01.12.2026); unused gas is refunded.
+// ponytail: hardcoded like the app; if the app raises it again, swaps fail with NotEnoghAttachedGas -> update here.
+export const SWAP_GAS = 250_000_000_000n;
 export const GAS_VALUE_PER_UNIT = 100n; // mainnet gearBank.gasMultiplier.valuePerGas
 export const VARA_DECIMALS = 12;
 export const ED = 10n ** 12n; // existential deposit: 1 VARA on mainnet
 export const DEFAULTS = Object.freeze({ slippageBps: 100 });
 export const HARD = Object.freeze({ slippageBps: 500, impactPct: 10 });
-// VARA the account must keep free: swap gas reservation (10.5 VARA, mostly refunded) + approve + ED.
-export const MIN_VARA_FOR_SWAP = SWAP_GAS * GAS_VALUE_PER_UNIT + ED + 5n * 10n ** 11n; // 12 VARA
+// VARA the account must keep free: swap gas reservation (25 VARA, mostly refunded) + approve + ED.
+export const MIN_VARA_FOR_SWAP = SWAP_GAS * GAS_VALUE_PER_UNIT + ED + 5n * 10n ** 11n; // 26.5 VARA
 export const MIN_VARA_FOR_CALL = ED + 5n * 10n ** 11n; // 1.5 VARA for cheap calls (approve, wrap, unwrap, transfer)
 const STALE_PRICE_MS = 6 * 3_600_000;
 
@@ -423,7 +424,10 @@ export async function swap(o) {
     swapTx = await vw(swapArgs);
   } catch (e) {
     onFailure(id, e);
-    throw Object.assign(e, { details: { ...(e.details || {}), note: 'Swap did not confirm. On PROGRAM_ERROR nothing was swapped; on a timeout it may still land. Run balances before retrying.', approveTx } });
+    // Approval hygiene on failure too: drop the allowance we just created (a pending swap then fails safe).
+    let revokeTx = null;
+    if (approveTx) revokeTx = await vw(approveArgs(0n)).then((t) => ({ blockNumber: t.blockNumber }), (err) => ({ error: err.message }));
+    throw Object.assign(e, { details: { ...(e.details || {}), note: 'Swap did not confirm. On PROGRAM_ERROR nothing was swapped; on a timeout it may still land. Run balances before retrying.', approveTx, revokeTx } });
   }
   const [inAfter, outAfter, allowanceAfter] = await Promise.all([tokenBalance(q.tokenIn.id, owner), tokenBalance(q.tokenOut.id, owner), allowanceOf(q.tokenIn.id, owner, q.pair)]);
   const spent = tokBal - inAfter;

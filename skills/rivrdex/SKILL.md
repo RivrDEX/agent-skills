@@ -86,7 +86,7 @@ Report `spent`, `received`, `meetsApprovedLimit`, `budgetLeftUsd` and the `explo
 ### VARA and wVARA
 
 Pools trade wVARA. `R wrap 20 --account agent` turns VARA into wVARA and `R unwrap 20 --account agent` does the reverse, both 1:1. Both follow the same plan, confirm or auto flow and count against the budget.
-- A swap needs **12 VARA free** for gas. 10.5 VARA is reserved up front and mostly refunded, about $0.004 in total.
+- A swap needs **26.5 VARA free** for gas. 25 VARA is reserved up front and mostly refunded; the real cost is a fraction of a cent.
 - Check `swapReadyAfter` before wrapping.
 - With a gas voucher (`--voucher <id>`), about 1.5 VARA is enough.
 

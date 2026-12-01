@@ -139,7 +139,7 @@ test('swap plan -> confirm (dry run) -> guards, from a real holder', opts, async
 
   const dry = (await run('swap', 'wvara', 'usdt', '10', '--address', addr, '--min-out', minOut, '--confirm')).out;
   assert.equal(dry.status, 'dry_run');
-  assert.equal(dry.gasLimit, '105000000000', 'fixed gas like app.rivrdex.io');
+  assert.equal(dry.gasLimit, '250000000000', 'fixed gas like app.rivrdex.io');
   assert.match(dry.swap, /Pair\/SwapExactTokensForTokens/);
   assert.match(dry.swap, new RegExp(`"10000000000000","${minOut}",true,"\\d{13}"`), 'approved min-out goes on chain');
   assert.match(dry.encodedPayload, /^0x105061697260537761704578616374546f6b656e73466f72546f6b656e73/, 'Sails route Pair/SwapExactTokensForTokens');
@@ -230,7 +230,7 @@ test('auto mode, tampering and expiry, end to end (dry run)', { ...opts, concurr
   const on = (await run('swap', 'wvara', 'usdt', '0.002', '--usd', '--auto', '--address', addr)).out;
   assert.equal(on.status, 'dry_run', JSON.stringify(on).slice(0, 300));
   assert.equal(on.mode, 'auto');
-  assert.match(on.swap, /--gas-limit 105000000000/);
+  assert.match(on.swap, /--gas-limit 250000000000/);
   const noFlag = (await run('swap', 'wvara', 'usdt', '0.002', '--usd', '--address', addr)).out;
   assert.equal(noFlag.status, 'needs_confirmation', 'without --auto the agent still asks');
 

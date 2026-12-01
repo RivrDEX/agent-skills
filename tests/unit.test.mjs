@@ -261,4 +261,4 @@ test('secret env vars are refused before anything runs', async () => {
   delete process.env.VARA_SEED;
 });
 
-test('gas reserve: 105e9 gas * 100 + 1 VARA ED + 0.5 VARA = 12 VARA', () => assert.equal(MIN_VARA_FOR_SWAP, 12n * 10n ** 12n));
+test('gas reserve: 250e9 gas * 100 + 1 VARA ED + 0.5 VARA = 26.5 VARA', () => assert.equal(MIN_VARA_FOR_SWAP, 265n * 10n ** 11n));
