@@ -1,0 +1,1 @@
+`vft-vara.idl` is copied unchanged from [gear-foundation/vara-amm](https://github.com/gear-foundation/vara-amm) (`frontend/src/lib/sails/vft-vara.idl`), MIT License, Copyright (c) 2025 Gear Foundation.
