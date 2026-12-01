@@ -1,0 +1,32 @@
+type SendTokenStage = enum {
+  SendToken0,
+  SendToken1,
+};
+
+type LockCtx = enum {
+  RemLiq: struct { user: actor_id, liquidity: u256, amount_a: u256, amount_b: u256, stage: SendTokenStage },
+  SwapRefund: struct { user: actor_id, token: actor_id, amount: u256 },
+  AddLiqRefund: struct { user: actor_id, token: actor_id, amount: u256 },
+  MigrateAllLiquidity: struct { target: actor_id, amount0: u256, amount1: u256, stage: SendTokenStage },
+  TreasuryPayout: struct { treasury: actor_id, amount0: u256, amount1: u256, stage: SendTokenStage },
+  AdminPause,
+};
+
+type LockState = enum {
+  Free,
+  Busy: LockCtx,
+  Paused: LockCtx,
+};
+
+service Pair {
+  SwapExactTokensForTokens : (amount_in: u256, amount_out_min: u256, is_token0_to_token1: bool, deadline: u64) -> null;
+  SwapTokensForExactTokens : (amount_out: u256, amount_in_max: u256, is_token0_to_token1: bool, deadline: u64) -> null;
+  query GetAmountIn : (amount_out: u256, is_token0_to_token1: bool) -> u256;
+  query GetAmountOut : (amount_in: u256, is_token0_to_token1: bool) -> u256;
+  query GetReserves : () -> struct { u256, u256 };
+  query GetTokens : () -> struct { actor_id, actor_id };
+  query GetTreasuryInfo : () -> struct { actor_id, u256, u256 };
+  query Lock : () -> LockState;
+  query Migrated : () -> bool;
+  query TreasuryId : () -> actor_id;
+};

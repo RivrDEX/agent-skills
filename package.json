@@ -1,0 +1,10 @@
+{
+  "name": "rivrdex-agent-skills",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:live": "RIVRDEX_LIVE=1 node --test --test-concurrency=4 \"tests/*.test.mjs\""
+  }
+}
