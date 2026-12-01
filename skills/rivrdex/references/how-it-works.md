@@ -1,5 +1,7 @@
 # How RivrDEX works for agents
 
+For the security model see `security.md`.
+
 Read this when the helper is not enough, or something fails.
 
 ## Contracts
@@ -67,16 +69,22 @@ vara-wallet --account agent call 0x29c42c668012b1ce20720e4615229215023281ef4676f
 
 | Code | Meaning |
 |---|---|
-| `SIZE_LIMIT` | trade worth more than the per-trade USD limit |
-| `PRICE_IMPACT` | pool too shallow for this size |
-| `NO_LIQUIDITY` | pool empty |
-| `NO_PAIR` | no direct pair for these tokens |
+| `SIZE_LIMIT` / `DAILY_LIMIT` / `RATE_LIMIT` | over the owner's per-trade, 24 h or per-hour limit |
+| `PRICE_IMPACT` / `SLIPPAGE` | over the owner's impact or slippage limit (slippage hard cap 5%) |
+| `PRICE_DEVIATION` | pool price moved away from the last indexed price; possible manipulation, wait |
+| `THIN_POOL` / `NO_LIQUIDITY` | pool TVL under the owner's minimum, or empty |
+| `TOKEN_NOT_ALLOWED` | community token while the policy allows verified tokens only, or not on the owner's list |
+| `NO_PAIR` / `PAIR_MISMATCH` / `PAIR_CODE_UNKNOWN` | no direct pair; Factory and indexer disagree; pair runs unknown code |
 | `POOL_BUSY` / `POOL_MIGRATED` | pool paused, mid-operation or migrated |
-| `NO_USD_PRICE` | size cannot be valued; the human must approve the exact amount |
+| `NO_USD_PRICE` | trade cannot be valued, so limits cannot be checked |
 | `INSUFFICIENT_BALANCE` / `LOW_VARA` | not enough tokens, or not enough VARA for gas |
 | `PRICE_MOVED` | live price is worse than the limit the human approved |
 | `NO_APPROVED_LIMIT` | `--confirm` without the plan's `--min-out` / `--max-in` |
-| `SLIPPAGE` | slippage outside the hard cap |
+| `PAUSED` | kill switch or circuit breaker is on; the owner must `resume` |
+| `POLICY_TAMPERED` | signed policy or owner key was changed or removed; the owner must `setup --reset` |
+| `HUMAN_ONLY` / `NO_OWNER` / `WRONG_PASSPHRASE` | owner-only action from an agent shell; no owner key yet; wrong passphrase |
+| `NO_SWEEP_ADDRESS` | the owner has not set `sweepTo` |
+| `UNSAFE_ENV` | `VARA_SEED` or `VARA_MNEMONIC` is set in the environment |
 | `UNKNOWN_TOKEN` / `AMBIGUOUS_TOKEN` / `NATIVE_VARA` / `SAME_TOKEN` | token input problems |
 | `NO_ACCOUNT` / `BAD_ARGS` / `BAD_AMOUNT` | input problems |
 

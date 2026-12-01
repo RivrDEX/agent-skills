@@ -6,7 +6,13 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { getAmountOut, getAmountIn, vw, WVARA } from '../skills/rivrdex/scripts/rivrdex.mjs';
+import * as G from '../skills/rivrdex/scripts/guard.mjs';
+
+// Never touch the real ~/.rivrdex: every run gets a fresh guard directory (inherited by the CLI).
+process.env.RIVRDEX_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'rivrdex-live-'));
 
 const live = process.env.RIVRDEX_LIVE === '1';
 const opts = { skip: !live && 'set RIVRDEX_LIVE=1', timeout: 600_000 };
@@ -102,13 +108,16 @@ const refusals = [
   [['quote', 'vpepe', 'weth', '1'], 'NO_PAIR'],
   [['swap', 'wvara', 'weth', '1', '--address', PAIR], 'NO_LIQUIDITY'],
   [['swap', 'wvara', 'usdt', '100000', '--address', PAIR], 'SIZE_LIMIT'],
-  [['swap', 'usdt', 'vpepe', '1', '--address', PAIR], 'PRICE_IMPACT'],
+  [['swap', 'usdt', 'vpepe', '1', '--address', PAIR], 'TOKEN_NOT_ALLOWED'],
+  [['swap', 'wvara', 'usdt', '10', '--address', PAIR, '--slippage', '200'], 'SLIPPAGE'],
+  [['sweep', 'vara', 'all', '--address', PAIR], 'NO_SWEEP_ADDRESS'],
   [['swap', 'wvara', 'usdt', '10', '--address', PAIR], 'LOW_VARA'],
   [['swap', 'usdt', 'wvara', '1', '--address', TREASURY], 'INSUFFICIENT_BALANCE'],
   [['swap', 'wvara', 'usdt', '10'], 'NO_ACCOUNT'],
   [['swap', 'wvara', 'usdt', '10', '--slippage', '600', '--address', PAIR], 'BAD_ARGS'],
   [['unwrap', '1', '--address', TREASURY], 'INSUFFICIENT_BALANCE'],
-  [['wrap', '100000000', '--address', TREASURY], 'LOW_VARA'],
+  [['wrap', '5185', '--address', TREASURY], 'LOW_VARA'],
+  [['wrap', '100000000', '--address', TREASURY], 'SIZE_LIMIT'],
   [['bogus'], 'BAD_ARGS'],
 ];
 for (const [args, want] of refusals) {
@@ -200,4 +209,93 @@ test('balances lists non-zero tokens with USD', opts, async () => {
   assert.equal(ss58.owner, PAIR, 'SS58 input is normalized to hex');
   const plan = (await run('swap', 'wvara', 'usdt', '10', '--address', 'kGfcc7aPj48ZK8kmgDq2i5UdfLK8eeqo8HW3U11ZpGj2eDEv4')).out;
   assert.equal(plan.code, 'LOW_VARA', 'SS58 works through the whole swap check');
+});
+
+// ---------- v3: owner policy, auto mode, tamper detection, tools ----------
+
+function ownerPolicy(policy) {
+  const owner = G.createOwner('live-test-passphrase');
+  fs.writeFileSync(path.join(process.env.RIVRDEX_HOME, 'owner.json'), JSON.stringify(owner));
+  fs.writeFileSync(path.join(process.env.RIVRDEX_HOME, 'policy.json'), JSON.stringify(G.signPolicy({ ...G.DEFAULT_POLICY, ...policy }, owner, 'live-test-passphrase')));
+}
+const clearOwner = () => { for (const f of ['owner.json', 'policy.json']) fs.rmSync(path.join(process.env.RIVRDEX_HOME, f), { force: true }); };
+
+test('auto mode, tampering and expiry, end to end (dry run)', { ...opts, concurrency: false }, async () => {
+  const addr = await findHolder();
+  const off = (await run('swap', 'wvara', 'usdt', '0.002', '--usd', '--auto', '--address', addr)).out;
+  assert.equal(off.status, 'needs_confirmation', 'auto is off by default');
+  assert.match(off.autoMode, /off/);
+
+  ownerPolicy({ auto: { enabled: true, expiresAt: new Date(Date.now() + 3_600_000).toISOString() } });
+  const on = (await run('swap', 'wvara', 'usdt', '0.002', '--usd', '--auto', '--address', addr)).out;
+  assert.equal(on.status, 'dry_run', JSON.stringify(on).slice(0, 300));
+  assert.equal(on.mode, 'auto');
+  assert.match(on.swap, /--gas-limit 105000000000/);
+  const noFlag = (await run('swap', 'wvara', 'usdt', '0.002', '--usd', '--address', addr)).out;
+  assert.equal(noFlag.status, 'needs_confirmation', 'without --auto the agent still asks');
+
+  const doc = JSON.parse(fs.readFileSync(path.join(process.env.RIVRDEX_HOME, 'policy.json')));
+  doc.policy.perTradeUsd = 1000;
+  fs.writeFileSync(path.join(process.env.RIVRDEX_HOME, 'policy.json'), JSON.stringify(doc));
+  const tampered = (await run('swap', 'wvara', 'usdt', '0.002', '--usd', '--auto', '--address', addr)).out;
+  assert.equal(tampered.code, 'POLICY_TAMPERED', 'editing the signed policy blocks trading');
+
+  ownerPolicy({ auto: { enabled: true, expiresAt: new Date(Date.now() - 1000).toISOString() } });
+  const expired = (await run('swap', 'wvara', 'usdt', '0.002', '--usd', '--auto', '--address', addr)).out;
+  assert.equal(expired.status, 'needs_confirmation');
+  assert.match(expired.autoMode, /expired/);
+  clearOwner();
+});
+
+test('pause blocks trading; status, history and doctor report it', { ...opts, concurrency: false }, async () => {
+  assert.equal((await run('pause', '--reason', 'live test')).out.status, 'paused');
+  const p = (await run('swap', 'wvara', 'usdt', '10', '--address', PAIR)).out;
+  assert.ok(p.checks.some((c) => c.code === 'PAUSED'));
+  const resume = await run('resume');
+  assert.equal(resume.out.code, 'NO_OWNER', 'resume is owner-only');
+  const st = (await run('status')).out;
+  assert.equal(st.paused.reason, 'live test');
+  assert.equal(st.auditLogIntact, true);
+  const h = (await run('history', '--limit', '500')).out;
+  assert.ok(h.entries.some((e) => e.event === 'pause'));
+  assert.ok(h.entries.some((e) => e.event === 'refused' && e.cmd === 'swap'), 'swap refusals are audited');
+  assert.ok(h.entries.some((e) => e.event === 'refused' && e.cmd === 'sweep' && e.code === 'NO_SWEEP_ADDRESS'), 'sweep refusals are audited');
+  assert.equal(h.intact, true);
+  const d = (await run('doctor')).out;
+  assert.equal(d.checks.find((c) => c.name === 'not paused').ok, false);
+  assert.equal(d.checks.find((c) => c.name === 'Vara mainnet RPC').ok, true);
+  assert.equal(d.checks.find((c) => c.name === 'pair code pinned').ok, true);
+  fs.rmSync(path.join(process.env.RIVRDEX_HOME, 'PAUSED'));
+});
+
+test('owner-only commands refuse from an agent shell', opts, async () => {
+  for (const args of [['setup'], ['policy', 'set', 'perTradeUsd=100'], ['auto', 'on'], ['allow-once', '--usd', '50']]) {
+    const { code, out } = await run(...args);
+    assert.equal(code, 2);
+    assert.ok(['HUMAN_ONLY', 'NO_OWNER'].includes(out.code), args.join(' '));
+  }
+});
+
+test('allowances lists open approvals of a real holder', opts, async () => {
+  const addr = await findHolder();
+  const a = (await run('allowances', '--address', addr)).out;
+  assert.ok(a.open.some((r) => r.pair === PAIR && r.symbol === 'WVARA'), 'holder approved wVARA to the main pair');
+});
+
+test('watch triggers on a met condition and times out on an impossible one', opts, async () => {
+  const hit = (await run('watch', 'wvara', 'usdt', '--above', '0')).out;
+  assert.equal(hit.status, 'triggered');
+  assert.equal(hit.priceUnit, 'WUSDT per WVARA');
+  const miss = (await run('watch', 'wvara', 'usdt', '--above', '1000000', '--for', '1')).out;
+  assert.equal(miss.status, 'timeout');
+});
+
+test('quote shows safety facts: pair code pinned, deviation, TVL, verified tokens', opts, async () => {
+  const q = (await run('quote', 'usdt', 'wvara', '1')).out;
+  assert.equal(q.tokensVerified, true);
+  assert.ok(q.poolTvlUsd > 100);
+  assert.ok(q.priceDeviationPct === null || q.priceDeviationPct < 50);
+  const pepe = (await run('quote', 'wvara', 'vpepe', '1')).out;
+  assert.equal(pepe.tokensVerified, false);
+  assert.ok(pepe.warnings.some((w) => w.code === 'TOKEN_NOT_ALLOWED'));
 });
