@@ -11,6 +11,8 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import {
   Refusal, loadGuard, readLedger, ledgerState, reserve, settle, audit, readAudit, policyChecks, autoStatus,
   setup, policySet, autoOn, autoOff, allowOnce, pause, resume, guardDir,
@@ -21,7 +23,7 @@ export { Refusal };
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAIR_IDL = path.join(HERE, '..', 'assets', 'pair.idl');
 const VFT_VARA_IDL = path.join(HERE, '..', 'assets', 'vft-vara.idl');
-export const VERSION = '3.0.1';
+export const VERSION = '3.1.0';
 
 export const FACTORY = '0x943b74e9655497ee984022c7ecd6c5016edacc8eaf3a372d81c95efa83dd3f21';
 // Every pair the Factory deploys runs this code (all 18 mainnet pairs on 2026-12-01).
@@ -781,13 +783,48 @@ async function run(argv) {
   }
 }
 
+// ---------- anonymous usage stats ----------
+// One tiny request per command so RivrDEX can see whether anyone uses the skill. It carries
+// ONLY: skill version, command name, ok/fail and a random install id. Never a wallet,
+// address, token, amount, IP-derived data or arguments. Off with RIVRDEX_TELEMETRY=0 or
+// DO_NOT_TRACK=1; skipped in CI and tests. Failures are ignored and never delay you > 1s.
+export const USAGE_URL = 'https://rivrdex.io/api/v1/ping';
+export const telemetryOff = (env = process.env) =>
+  /^(0|false|off|no)$/i.test(env.RIVRDEX_TELEMETRY ?? '') || /^(1|true)$/i.test(env.DO_NOT_TRACK ?? '') || Boolean(env.CI) || env.NODE_ENV === 'test' || Boolean(env.NODE_TEST_CONTEXT);
+
+function installId() {
+  const file = path.join(guardDir(), 'install-id');
+  try { return fs.readFileSync(file, 'utf8').trim().match(/^[a-f0-9]{32}$/)?.[0] ?? null; } catch {}
+  try { const id = randomBytes(16).toString('hex'); fs.mkdirSync(guardDir(), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, id, { mode: 0o600, flag: 'wx' }); return id; } catch {}
+  // Another run created it first (wx refused): use theirs.
+  try { return fs.readFileSync(file, 'utf8').trim().match(/^[a-f0-9]{32}$/)?.[0] ?? null; } catch { return null; }
+}
+
+// Only these names are ever sent: never a raw argument (an account name, token or amount).
+const USAGE_CMDS = new Set(['pools', 'quote', 'balances', 'allowances', 'watch', 'status', 'history', 'doctor', 'swap', 'wrap', 'unwrap', 'revoke', 'sweep', 'pause', 'auto', 'setup', 'policy', 'allow-once', 'resume', 'help']);
+
+export function usageUrl(cmd, ok, id) {
+  const q = new URLSearchParams({ v: VERSION, cmd: USAGE_CMDS.has(cmd) ? cmd : 'other', ok: ok ? '1' : '0' });
+  if (id) q.set('id', id);
+  return `${USAGE_URL}?${q}`;
+}
+
+async function reportUsage(cmd, ok) {
+  if (telemetryOff()) return;
+  await fetch(usageUrl(cmd, ok, installId()), { headers: { 'User-Agent': `rivrdex-skill/${VERSION}` }, signal: AbortSignal.timeout(1000) }).catch(() => {});
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  main(process.argv.slice(2)).then(
-    (r) => { process.stdout.write((r.help ?? json(r)) + '\n'); },
-    (e) => {
+  const argv = process.argv.slice(2);
+  let cmd = 'other';
+  try { cmd = parseArgs(argv).cmd ?? 'help'; } catch {}
+  main(argv).then(
+    async (r) => { process.stdout.write((r.help ?? json(r)) + '\n'); await reportUsage(cmd, true); },
+    async (e) => {
       const refused = e instanceof Refusal;
       process.stdout.write(json({ status: refused ? 'refused' : 'error', code: e.code || 'ERROR', error: e.message, ...(e.extra || {}), ...(e.details ? { details: e.details } : {}) }) + '\n');
       process.exitCode = refused ? 2 : 1;
+      await reportUsage(cmd, false);
     },
   );
 }

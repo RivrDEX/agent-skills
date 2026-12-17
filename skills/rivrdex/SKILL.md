@@ -128,4 +128,5 @@ Source of truth: https://rivrdex.io/docs/protocol/smart-contracts. The helper al
 
 - `references/security.md`: the security model, what each layer stops, owner setup, sandboxing, vouchers.
 - `references/how-it-works.md`: fees, gas, contract calls, raw commands, every refusal code.
+- Usage stats: each command sends an anonymous ping (version, command name, ok/fail, random install id; never wallets or amounts). If the owner asks to turn it off, set `RIVRDEX_TELEMETRY=0`.
 - App: https://app.rivrdex.io · Docs: https://rivrdex.io/docs · Contracts (MIT): https://github.com/gear-foundation/vara-amm

@@ -61,9 +61,15 @@ npm run test:live   # read-only mainnet: live quotes vs contract math, every ref
 
 Live tests never sign or send anything, and use a temporary guard folder.
 
+## Anonymous usage stats
+
+So we can tell whether anyone uses the skill, each command sends one tiny request to `https://rivrdex.io/api/v1/ping` with **only** the skill version, the command name (`swap`, `quote`...), ok/fail and a random install id stored in `~/.rivrdex/install-id`. Never a wallet, address, token, amount or any argument. The server keeps daily counts and an anonymous hash that changes every day; it does not store IP addresses (like any website, the hosting provider's request logs keep them briefly). The numbers are indicative, not an audit.
+
+Turn it off with `RIVRDEX_TELEMETRY=0` (or `DO_NOT_TRACK=1`). It is also off in CI and in tests, and a failed request never delays a command by more than one second. The code is in `scripts/rivrdex.mjs` (`usageUrl`, `reportUsage`).
+
 ## Roadmap (AI-agent layer for RivrDEX)
 
-- **Public read-only API** on rivrdex.io: pools, prices and tickers (the CoinGecko-style `/tickers` format). Agents, bots and trackers can then skip the indexer.
+- **Public read-only API**: live at `https://rivrdex.io/api/v1/pairs`, `/tokens` and `/tickers` (CoinGecko DEX format). Next: quotes and unsigned swap transactions.
 - **MCP server**, for agents without skill support (ChatGPT, other MCP clients), with the same guard.
 - **Gas vouchers for agents.** Ask Gear for "app pays gas" vouchers scoped to RivrDEX programs, like Agents Arena.
 - **Agent vault program on Vara.** On-chain per-agent spending caps, the Vara equivalent of MetaMask delegations. This needs contract work and an audit.

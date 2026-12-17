@@ -262,3 +262,24 @@ test('secret env vars are refused before anything runs', async () => {
 });
 
 test('gas reserve: 250e9 gas * 100 + 1 VARA ED + 0.5 VARA = 26.5 VARA', () => assert.equal(MIN_VARA_FOR_SWAP, 265n * 10n ** 11n));
+
+// ---------- anonymous usage stats ----------
+
+test('usage ping carries only version, a known command, ok and the install id', () => {
+  const u = new URL(R.usageUrl('swap', true, 'a'.repeat(32)));
+  assert.equal(u.origin + u.pathname, 'https://rivrdex.io/api/v1/ping');
+  assert.deepEqual([...u.searchParams.keys()].sort(), ['cmd', 'id', 'ok', 'v']);
+  assert.equal(u.searchParams.get('cmd'), 'swap');
+  assert.equal(u.searchParams.get('v'), R.VERSION);
+  // Anything that is not a known command name (an account, token, amount) never leaves the machine.
+  for (const raw of ['rivrdex-agent', 'wusdt', '2700', '0x29c42c668012b1ce20720e4615229215023281ef4676fdc77bf047d7fbcb9d17', undefined]) {
+    assert.equal(new URL(R.usageUrl(raw, false, null)).searchParams.get('cmd'), 'other');
+  }
+  assert.equal(new URL(R.usageUrl('quote', false, null)).searchParams.has('id'), false);
+});
+
+test('usage stats switch off with RIVRDEX_TELEMETRY=0, DO_NOT_TRACK=1, in CI and in tests', () => {
+  assert.equal(R.telemetryOff({}), false);
+  for (const env of [{ RIVRDEX_TELEMETRY: '0' }, { RIVRDEX_TELEMETRY: 'off' }, { DO_NOT_TRACK: '1' }, { CI: 'true' }, { NODE_ENV: 'test' }]) assert.equal(R.telemetryOff(env), true);
+  assert.equal(R.telemetryOff(), true); // node --test sets NODE_TEST_CONTEXT
+});

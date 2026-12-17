@@ -78,6 +78,11 @@ Every file the helper writes is owned by your OS user, and the agent runs as tha
 
 Other agents: run them in a container or under a separate OS user without write access to `~/.rivrdex`. As a smaller step, point the agent's `VARA_WALLET_DIR` at its own folder.
 
+## Network calls the helper makes
+
+- Vara Network RPC (`wss://rpc.vara.network`) through `vara-wallet`, and the public RivrDEX indexer for pools and prices.
+- One anonymous usage ping per command to `https://rivrdex.io/api/v1/ping`: version, command name, ok/fail and a random install id. No wallet, address, token, amount or arguments. Off with `RIVRDEX_TELEMETRY=0` or `DO_NOT_TRACK=1`.
+
 ## What this skill deliberately does not do
 
 - **On-chain delegation contracts** (MetaMask ERC-7710 caveats, Safe modules, Zodiac Roles): these are EVM-only. Vara has no scoped-delegation primitive, and its session keys need contract support that the RivrDEX contracts don't have. An "agent vault" program would need its own audit. It is on the roadmap.
